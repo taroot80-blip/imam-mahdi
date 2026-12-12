@@ -23,17 +23,24 @@ jobs:
         with: { gradle-version: '8.14.3' }
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
       - run: pip install -q pillow && python3 android/gradle/prepare.py
-      # مفتاح الرفع من أسرار المستودع إن وُجد (MASTOOR_KS_B64 وMASTOOR_KS_PASSWORD)، ودونه حزمة غير موقّعة
-      - name: Upload key (optional)
+      - name: Build bundle and test APK
+        run: gradle -p android/gradle :app:bundleRelease :app:assembleDebug --no-daemon --stacktrace
+      # التوقيع بمفتاح الرفع من أسرار المستودع (MASTOOR_KS_B64 وMASTOOR_KS_PASSWORD)؛ الاسم المستعار يُقرأ من المفتاح نفسه
+      - name: Sign with upload key
         env:
           KS_B64: ${{ secrets.MASTOOR_KS_B64 }}
+          KS_PW: ${{ secrets.MASTOOR_KS_PASSWORD }}
+          KEY_PW: ${{ secrets.MASTOOR_KEY_PASSWORD }}
         run: |
-          if [ -n "$KS_B64" ]; then echo "$KS_B64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/mastoor-upload.jks"; echo "KS_FILE=$RUNNER_TEMP/mastoor-upload.jks" >> "$GITHUB_ENV"; echo "::notice::تُوقَّع الحزمة بمفتاح الرفع"; else echo "::warning::لا مفتاح في الأسرار: الحزمة غير موقّعة"; fi
-      - name: Build bundle and test APK
-        env:
-          KS_PASSWORD: ${{ secrets.MASTOOR_KS_PASSWORD }}
-          KS_ALIAS: upload
-        run: gradle -p android/gradle :app:bundleRelease :app:assembleDebug --no-daemon --stacktrace
+          if [ -z "$KS_B64" ] || [ -z "$KS_PW" ]; then echo "::warning::لا مفتاح في الأسرار: الحزمة غير موقّعة"; exit 0; fi
+          KS="$RUNNER_TEMP/upload.jks"
+          echo "$KS_B64" | tr -d ' \r\n' | base64 -d > "$KS"
+          ALIAS=$(keytool -list -v -keystore "$KS" -storepass "$KS_PW" | sed -n 's/^Alias name: //p' | head -1)
+          [ -n "$ALIAS" ] || { echo "::error::تعذّر فتح المفتاح بكلمة السر"; exit 1; }
+          jarsigner -sigalg SHA256withRSA -digestalg SHA-256 -keystore "$KS" -storepass "$KS_PW" -keypass "${KEY_PW:-$KS_PW}" android/gradle/app/build/outputs/bundle/release/app-release.aab "$ALIAS"
+          jarsigner -verify android/gradle/app/build/outputs/bundle/release/app-release.aab | grep -q "jar verified" && echo "::notice::وُقّعت الحزمة بمفتاح الرفع"
+          rm -f "$KS"
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
