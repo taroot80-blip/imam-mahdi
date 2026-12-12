@@ -1,0 +1,47 @@
+name: المستور — نسخة الإعلانات (AAB)
+on:
+  push:
+    branches: [ads]
+    paths: ['android/**', 'js/**', 'data/**', 'css/**', 'index.html', 'privacy.html', '.github/workflows/mastoor-ads.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: mastoor-ads
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VERSION_CODE: '3'
+      VERSION_NAME: '1.2.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.14.3' }
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - run: pip install -q pillow && python3 android/gradle/prepare.py
+      # مفتاح الرفع من أسرار المستودع إن وُجد (MASTOOR_KS_B64 وMASTOOR_KS_PASSWORD)، ودونه حزمة غير موقّعة
+      - name: Upload key (optional)
+        env:
+          KS_B64: ${{ secrets.MASTOOR_KS_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then echo "$KS_B64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/mastoor-upload.jks"; echo "KS_FILE=$RUNNER_TEMP/mastoor-upload.jks" >> "$GITHUB_ENV"; echo "::notice::تُوقَّع الحزمة بمفتاح الرفع"; else echo "::warning::لا مفتاح في الأسرار: الحزمة غير موقّعة"; fi
+      - name: Build bundle and test APK
+        env:
+          KS_PASSWORD: ${{ secrets.MASTOOR_KS_PASSWORD }}
+          KS_ALIAS: upload
+        run: gradle -p android/gradle :app:bundleRelease :app:assembleDebug --no-daemon --stacktrace
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out
+          AAB=android/gradle/app/build/outputs/bundle/release/app-release.aab
+          if jarsigner -verify "$AAB" | grep -q "jar verified"; then N=mastoor-ads-signed.aab; else N=mastoor-ads-unsigned.aab; fi
+          cp "$AAB" out/$N
+          cp android/gradle/app/build/outputs/apk/debug/app-debug.apk out/mastoor-ads-test.apk
+          gh release delete mastoor-ads --yes --cleanup-tag 2>/dev/null || true
+          gh release create mastoor-ads out/* --target "$GITHUB_SHA" --latest=false --title "المستور ${VERSION_NAME} (${VERSION_CODE}) — نسخة الإعلانات" --notes "$N للرفع إلى Google Play بعد توقيعه بمفتاح الرفع إن لم يكن موقّعًا. mastoor-ads-test.apk نسخة تجربة تعرض إعلانات تجريبية، و«روضة الانتظار» بلا إعلانات."

@@ -23,6 +23,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayInputStream;
@@ -46,11 +47,14 @@ public class MainActivity extends Activity {
     private final List<Voice> arVoices = new ArrayList<Voice>();
     private byte[] pendingSave;
     private ValueCallback<Uri[]> fileCb;
+    private AdsManager ads;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        FrameLayout root = new FrameLayout(this);
+        // التطبيق فوق، وشريط الإعلان (إن كان مفعّلًا من «مفتاح الإعلانات») أسفله
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
         web = new WebView(this);
         web.setBackgroundColor(BG);
@@ -77,9 +81,16 @@ public class MainActivity extends Activity {
             }
         });
         web.addJavascriptInterface(new Bridge(), "NativeApp");
-        root.addView(web, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        FrameLayout adBar = new FrameLayout(this);
+        root.addView(adBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(root);
+        // لا إعلانات على التلفاز
+        if (!isTvDevice()) {
+            ads = new AdsManager(this, adBar);
+            ads.start();
+        }
         web.setFocusable(true);
         web.setFocusableInTouchMode(true);
         web.requestFocus();
@@ -151,13 +162,21 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (ads != null) ads.resume();
+    }
+
+    @Override
     protected void onPause() {
+        if (ads != null) ads.pause();
         super.onPause();
         web.evaluateJavascript("(function(){var a=document.getElementById('splashAudio');if(a)a.pause()})()", null);
     }
 
     @Override
     protected void onDestroy() {
+        if (ads != null) ads.destroy();
         if (tts != null) tts.shutdown();
         super.onDestroy();
     }
@@ -214,13 +233,22 @@ public class MainActivity extends Activity {
     }
 
     /** واجهة تستدعيها صفحة الويب. */
+    private boolean isTvDevice() {
+        android.app.UiModeManager u = (android.app.UiModeManager) getSystemService(UI_MODE_SERVICE);
+        return (u != null && u.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION)
+                || getPackageManager().hasSystemFeature("android.software.leanback");
+    }
+
     private final class Bridge {
         @JavascriptInterface
-        public String isTv() {
-            android.app.UiModeManager u = (android.app.UiModeManager) getSystemService(UI_MODE_SERVICE);
-            boolean tv = (u != null && u.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION)
-                    || getPackageManager().hasSystemFeature("android.software.leanback");
-            return tv ? "1" : "0";
+        public String isTv() { return isTvDevice() ? "1" : "0"; }
+
+        /** «روضة الانتظار» بلا إعلانات: تُخفى الإعلانات وتتوقف طلباتها ما دام الطفل فيها. */
+        @JavascriptInterface
+        public void setAdFree(final String on) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { if (ads != null) ads.setSuppressed("1".equals(on)); }
+            });
         }
 
         @JavascriptInterface

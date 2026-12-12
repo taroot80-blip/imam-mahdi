@@ -143,7 +143,7 @@ const rawdaBanner=()=>`<a class="rawda-b" href="#/rawda" data-sfx="curtain" aria
   const notFound=()=>{view.innerHTML=`<div class="pend"><b>لم نجد هذه الصفحة</b><a class="btn" href="#/">عُد إلى الرئيسية</a></div>`};
   const applyFont=()=>document.documentElement.style.setProperty('--read',store.get('font',19)+'px');
   const sndIcon=()=>{document.getElementById('sndBtn').innerHTML=ic(SFX.on()?'vol':'mute')};
-  function route(){const h=location.hash.slice(1)||'/',[,a,b,c]=h.split('/');if(a!=='rawda')Rawda.leave();TTS.cancel();closeSheet();if(Book.isOpen()&&!(a==='item'&&(byId(b)||{}).door==='liqaat'))Book.close();
+  function route(){const h=location.hash.slice(1)||'/',[,a,b,c]=h.split('/');try{window.NativeApp&&NativeApp.setAdFree&&NativeApp.setAdFree(a==='rawda'?'1':'0')}catch(e){}if(a!=='rawda')Rawda.leave();TTS.cancel();closeSheet();if(Book.isOpen()&&!(a==='item'&&(byId(b)||{}).door==='liqaat'))Book.close();
     clearInterval(ageT);scrollTo(0,0);
     document.querySelectorAll('.bot a').forEach(x=>x.classList.toggle('on',x.dataset.n===(a||'home')));document.querySelector('.labbar').classList.toggle('on',a==='lab');
     if(!a)home();else if(a==='doors')doorsPage();else if(a==='door')door(b);else if(a==='item')item(b);else if(a==='search')search(decodeURIComponent(b||''));else if(a==='daftar')daftar();else if(a==='settings')settings();else if(a==='lab')LabUI.page(decodeURIComponent(b||''));else if(a==='rawda')Rawda.page(b,c);else notFound();

@@ -1,0 +1,5 @@
+app/src/main/res/
+app/src/main/assets/
+build/
+app/build/
+.gradle/

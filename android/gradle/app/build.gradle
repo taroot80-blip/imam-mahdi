@@ -1,0 +1,48 @@
+plugins { id 'com.android.application' }
+
+// مفتاح الرفع (اختياري): يُقرأ من متغيرات البيئة في GitHub Actions، ودونه تُبنى حزمة غير موقّعة
+def ksFile = System.getenv('KS_FILE')
+def ksPass = System.getenv('KS_PASSWORD')
+def signed = ksFile && ksPass && file(ksFile).exists()
+
+android {
+    namespace 'com.almaateeq.mastoor'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.almaateeq.mastoor'
+        minSdk 24
+        targetSdk 36
+        versionCode Integer.parseInt(System.getenv('VERSION_CODE') ?: '3')
+        versionName System.getenv('VERSION_NAME') ?: '1.2.0'
+    }
+    sourceSets {
+        main {
+            java.srcDirs = ['../../src']   // نفس شيفرة البناء القديم (android/src)
+        }
+    }
+    signingConfigs {
+        if (signed) {
+            release {
+                storeFile file(ksFile)
+                storePassword ksPass
+                keyAlias System.getenv('KS_ALIAS') ?: 'upload'
+                keyPassword ksPass
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (signed) signingConfig signingConfigs.release
+        }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    bundle { language { enableSplit = false } }
+    lint { checkReleaseBuilds false }
+}
+
+dependencies {
+    implementation 'com.google.android.gms:play-services-ads:24.4.0'
+    implementation 'com.google.android.ump:user-messaging-platform:3.2.0'
+}
