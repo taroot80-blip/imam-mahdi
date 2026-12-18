@@ -12,8 +12,8 @@ android {
         applicationId 'com.almaateeq.mastoor'
         minSdk 24
         targetSdk 36
-        versionCode Integer.parseInt(System.getenv('VERSION_CODE') ?: '3')
-        versionName System.getenv('VERSION_NAME') ?: '1.2.0'
+        versionCode Integer.parseInt(System.getenv('VERSION_CODE') ?: '4')
+        versionName System.getenv('VERSION_NAME') ?: '1.2.1'
     }
     sourceSets {
         main {

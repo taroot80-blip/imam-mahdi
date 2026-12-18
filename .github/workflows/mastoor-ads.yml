@@ -13,8 +13,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      VERSION_CODE: '3'
-      VERSION_NAME: '1.2.0'
+      VERSION_CODE: '4'
+      VERSION_NAME: '1.2.1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
