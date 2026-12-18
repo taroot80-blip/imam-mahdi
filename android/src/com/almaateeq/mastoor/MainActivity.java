@@ -52,6 +52,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        InAppUpdates.attach(this);
         // التطبيق فوق، وشريط الإعلان (إن كان مفعّلًا من «مفتاح الإعلانات») أسفله
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
