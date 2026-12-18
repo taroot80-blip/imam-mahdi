@@ -16,6 +16,6 @@ jobs:
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
       - name: بناء تجريبي بلا توقيع ولا نشر
         run: |
-          pip install -q pillow \&\& python3 android/gradle/prepare.py
+          pip install -q pillow && python3 android/gradle/prepare.py
           mkdir -p android/gradle/app/src/main/assets
           gradle -p android/gradle :app:assembleDebug --no-daemon
