@@ -1,0 +1,95 @@
+# بناء «المستور» لأندرويد — عند الطلب فقط (Run workflow)، لا مع كل رفع.
+# الأسرار المطلوبة في Settings → Secrets and variables → Actions:
+#   KEYSTORE_BASE64    محتوى KEYSTORE_BASE64.txt من حزمة المفتاح البديل في Drive
+#   KEYSTORE_PASSWORD  من info.txt في الحزمة نفسها
+#   KEY_PASSWORD       من info.txt (اختياري؛ إن غاب استُعملت KEYSTORE_PASSWORD)
+#   KEY_ALIAS          imam-mahdi-upload
+name: بناء أندرويد (المستور)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'رقم الإصدار versionCode (أعلى من آخر رقم في Play)'
+        required: true
+      version_name:
+        description: 'اسم الإصدار versionName، مثل 1.2.0'
+        required: true
+      tv:
+        description: 'نسخة التلفاز (APK بشريط التلفاز)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: تجهيز الأدوات (aapt2 وandroid.jar وbundletool وdex2jar)
+        run: |
+          set -e
+          pip install pillow
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          T="$RUNNER_TEMP/tools"; mkdir -p "$T/aapt/package/bin/x64/linux" "$T/dex2jar"
+          ln -s "$ANDROID_HOME/build-tools/36.0.0/aapt2" "$T/aapt/package/bin/x64/linux/aapt2"
+          cp "$ANDROID_HOME/platforms/android-36/android.jar" "$T/android.jar"
+          curl -sSL -o "$T/bundletool.jar" https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar
+          curl -sSL -o "$RUNNER_TEMP/d2j.zip" https://github.com/pxb1988/dex2jar/releases/download/v2.4/dex-tools-v2.4.zip
+          unzip -q "$RUNNER_TEMP/d2j.zip" -d "$T/dex2jar"
+          chmod +x "$T"/dex2jar/*/*.sh
+          echo "TOOLS=$T" >> "$GITHUB_ENV"
+
+      - name: فك مفتاح الرفع من الأسرار
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -e
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "السر KEYSTORE_BASE64 غير مضبوط"; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/keys"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/keys/imam-mahdi-upload.jks"
+          echo "KEYS=$RUNNER_TEMP/keys" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/keys/imam-mahdi-upload.jks" >> "$GITHUB_ENV"
+
+      - name: البناء والتوقيع
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          TV: ${{ inputs.tv && '1' || '0' }}
+        run: |
+          OUT="$RUNNER_TEMP/out" python3 android/build_android.py
+          echo "OUT_DIR=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
+
+      - name: التحقق من بصمة مفتاح التوقيع
+        run: |
+          set -e
+          AAB=$(ls "$OUT_DIR"/*.aab | head -1)
+          keytool -printcert -jarfile "$AAB" | grep -i "SHA256:" | tee /dev/stderr | grep -q "58:44:6D:B4:C6:EE:08:64:B6:C3:37:70:65:F8:D8:4E:BA:DF:52:F8:35:23:DD:B2:80:EF:50:3D:67:A9:43:97"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mastoor-${{ inputs.version_name }}${{ inputs.tv && '-tv' || '' }}
+          path: |
+            ${{ env.OUT_DIR }}/*.aab
+            ${{ env.OUT_DIR }}/*.apk
+          retention-days: 14
+
+      - name: حذف المفتاح من الجهاز
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"

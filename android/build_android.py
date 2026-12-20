@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """بناء «المستور» (AAB للمتجر + APK للتجربة) دون Android SDK كامل.
 TOOLS: فيه bundletool.jar وandroid.jar وaapt/package/bin/x64/linux/aapt2 وdex2jar/*/d2j-jar2dex.sh
-KEYS: مفتاح الرفع، يُنشأ أول مرة ولا يُرفع إلى المستودع أبدًا.
+KEYS: مجلد مفتاح الرفع (لا يُرفع إلى المستودع أبدًا)، أو KEYSTORE_PATH مباشرة، مع KEYSTORE_PASSWORD وKEY_ALIAS.
 الاستعمال: TOOLS=... KEYS=... OUT=... VERSION_CODE=1 VERSION_NAME=1.0.0 python3 android/build_android.py
 """
 import os, pathlib, secrets, shutil, subprocess, sys, zipfile
@@ -69,15 +69,18 @@ with zipfile.ZipFile(B/'base.zip','w',zipfile.ZIP_DEFLATED) as z:
 aab=OUT/f'المستور-{VN}{"-tv" if TV else ""}.aab'
 if aab.exists(): aab.unlink()
 run(BT+['build-bundle',f'--modules={B/"base.zip"}',f'--output={aab}'])
-ks,pf=KEYS/'mastoor-upload.jks',KEYS/'mastoor-upload-password.txt'
-if not ks.exists():
-    pw=secrets.token_urlsafe(18)
-    run(['keytool','-genkeypair','-keystore',ks,'-storetype','JKS','-alias','upload','-keyalg','RSA','-keysize','4096','-validity','10000','-storepass',pw,'-keypass',pw,'-dname','CN=Al-Mastoor, O=Mohammad Ali Almaateeq, C=KW'])
-    pf.write_text(pw)
-pw=pf.read_text().strip()
-run(['jarsigner','-keystore',ks,'-storepass',pw,'-keypass',pw,'-sigalg','SHA256withRSA','-digestalg','SHA-256',aab,'upload'])
+# مفتاح الرفع: منذ 22 ديسمبر 2026 هو المفتاح البديل imam-mahdi-upload (PKCS12) بعد إعادة ضبطه في Play.
+# يُقرأ من البيئة: KEYSTORE_PATH (أو KEYS/imam-mahdi-upload.jks) وKEYSTORE_PASSWORD وKEY_PASSWORD وKEY_ALIAS.
+# لا يُنشأ مفتاح جديد تلقائيًا أبدًا: Play يرفض أي مفتاح غير المسجل.
+ks=pathlib.Path(os.environ.get('KEYSTORE_PATH') or KEYS/'imam-mahdi-upload.jks')
+if not ks.exists(): print('مفتاح الرفع غير موجود:',ks); sys.exit(1)
+pw=os.environ.get('KEYSTORE_PASSWORD','').strip()
+if not pw: print('KEYSTORE_PASSWORD غير مضبوط'); sys.exit(1)
+kpw=os.environ.get('KEY_PASSWORD','').strip() or pw
+alias=os.environ.get('KEY_ALIAS','').strip() or 'imam-mahdi-upload'
+run(['jarsigner','-keystore',ks,'-storepass',pw,'-keypass',kpw,'-sigalg','SHA256withRSA','-digestalg','SHA-256',aab,alias])
 run(BT+['validate',f'--bundle={aab}'])
 apks=B/'app.apks'
-run(BT+['build-apks',f'--bundle={aab}',f'--output={apks}','--mode=universal',f'--ks={ks}','--ks-key-alias=upload',f'--ks-pass=pass:{pw}',f'--key-pass=pass:{pw}'])
+run(BT+['build-apks',f'--bundle={aab}',f'--output={apks}','--mode=universal',f'--ks={ks}',f'--ks-key-alias={alias}',f'--ks-pass=pass:{pw}',f'--key-pass=pass:{kpw}'])
 with zipfile.ZipFile(apks) as z: (OUT/(f'المستور-تلفاز-{VN}.apk' if TV else f'المستور-{VN}-للتجربة.apk')).write_bytes(z.read('universal.apk'))
 print('done',aab.stat().st_size)
