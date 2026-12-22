@@ -1,8 +1,6 @@
 name: المستور — نسخة الإعلانات (AAB)
+# يُبنى عند الطلب فقط (Run workflow)، لا مع كل رفع.
 on:
-  push:
-    branches: [ads]
-    paths: ['android/**', 'js/**', 'data/**', 'css/**', 'index.html', 'privacy.html', '.github/workflows/mastoor-ads.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -25,12 +23,13 @@ jobs:
       - run: pip install -q pillow && python3 android/gradle/prepare.py
       - name: Build bundle and test APK
         run: gradle -p android/gradle :app:bundleRelease :app:assembleDebug --no-daemon --stacktrace
-      # التوقيع بمفتاح الرفع من أسرار المستودع (MASTOOR_KS_B64 وMASTOOR_KS_PASSWORD)؛ الاسم المستعار يُقرأ من المفتاح نفسه
+      # التوقيع بمفتاح الرفع الجديد بعد إعادة الضبط (imam-mahdi-upload) من الأسرار:
+      # KEYSTORE_BASE64 وKEYSTORE_PASSWORD وKEY_PASSWORD (اختياري)؛ الاسم المستعار يُقرأ من المفتاح نفسه
       - name: Sign with upload key
         env:
-          KS_B64: ${{ secrets.MASTOOR_KS_B64 }}
-          KS_PW: ${{ secrets.MASTOOR_KS_PASSWORD }}
-          KEY_PW: ${{ secrets.MASTOOR_KEY_PASSWORD }}
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PW: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PW: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -z "$KS_B64" ] || [ -z "$KS_PW" ]; then echo "::warning::لا مفتاح في الأسرار: الحزمة غير موقّعة"; exit 0; fi
           KS="$RUNNER_TEMP/upload.jks"
@@ -39,6 +38,8 @@ jobs:
           [ -n "$ALIAS" ] || { echo "::error::تعذّر فتح المفتاح بكلمة السر"; exit 1; }
           jarsigner -sigalg SHA256withRSA -digestalg SHA-256 -keystore "$KS" -storepass "$KS_PW" -keypass "${KEY_PW:-$KS_PW}" android/gradle/app/build/outputs/bundle/release/app-release.aab "$ALIAS"
           jarsigner -verify android/gradle/app/build/outputs/bundle/release/app-release.aab | grep -q "jar verified" && echo "::notice::وُقّعت الحزمة بمفتاح الرفع"
+          # بصمة مفتاح الرفع الجديد المسجّل في Play بعد إعادة الضبط
+          keytool -printcert -jarfile android/gradle/app/build/outputs/bundle/release/app-release.aab | grep -q "58:44:6D:B4:C6:EE:08:64:B6:C3:37:70:65:F8:D8:4E:BA:DF:52:F8:35:23:DD:B2:80:EF:50:3D:67:A9:43:97" || { echo "::error::الحزمة ليست موقّعة بمفتاح الرفع الجديد"; exit 1; }
           rm -f "$KS"
 
       - name: Publish
