@@ -34,8 +34,11 @@ jobs:
           if [ -z "$KS_B64" ] || [ -z "$KS_PW" ]; then echo "::warning::لا مفتاح في الأسرار: الحزمة غير موقّعة"; exit 0; fi
           KS="$RUNNER_TEMP/upload.jks"
           echo "$KS_B64" | tr -d ' \r\n' | base64 -d > "$KS"
-          ALIAS=$(keytool -list -v -keystore "$KS" -storepass "$KS_PW" | sed -n 's/^Alias name: //p' | head -1)
-          [ -n "$ALIAS" ] || { echo "::error::تعذّر فتح المفتاح بكلمة السر"; exit 1; }
+          echo "حجم ملف المفتاح بعد فك base64: $(stat -c %s "$KS") بايت، نوعه: $(file -b "$KS" | cut -c1-60)"
+          OUTL=$(keytool -list -v -keystore "$KS" -storepass "$KS_PW" 2>&1 || true)
+          ALIAS=$(printf '%s\n' "$OUTL" | sed -n 's/^Alias name: //p' | head -1)
+          [ -n "$ALIAS" ] || { echo "سبب keytool: $(printf '%s\n' "$OUTL" | grep -i 'error\|exception' | head -2)"; echo "::error::تعذّر فتح المفتاح بكلمة السر"; exit 1; }
+          echo "الاسم المستعار في المفتاح: $ALIAS"
           jarsigner -sigalg SHA256withRSA -digestalg SHA-256 -keystore "$KS" -storepass "$KS_PW" -keypass "${KEY_PW:-$KS_PW}" android/gradle/app/build/outputs/bundle/release/app-release.aab "$ALIAS"
           jarsigner -verify android/gradle/app/build/outputs/bundle/release/app-release.aab | grep -q "jar verified" && echo "::notice::وُقّعت الحزمة بمفتاح الرفع"
           # بصمة مفتاح الرفع الجديد المسجّل في Play بعد إعادة الضبط
